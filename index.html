@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="Explore GitHub profiles and discover their public repositories.">
+  <title>GitHub Profile Explorer</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="script.js" defer></script>
+</head>
+<body>
+  <header class="site-header container">
+    <a class="brand" href="./"><span class="brand-icon" aria-hidden="true">⌘</span> Profile<span class="muted">Explorer</span></a>
+    <a class="header-link" href="https://github.com" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+  </header>
+  <main class="container">
+    <section class="hero" aria-labelledby="page-title">
+      <p class="eyebrow"><span class="status-dot"></span> BUILT FOR THE CURIOUS</p>
+      <h1 id="page-title">Great code starts<br>with <span>great people.</span></h1>
+      <p class="hero-copy">Explore developers, discover their projects, and find your next inspiration.</p>
+      <form id="search-form" novalidate>
+        <label for="username">GitHub username</label>
+        <div class="search-box">
+          <span class="search-icon" aria-hidden="true">⌕</span>
+          <input id="username" name="username" type="text" placeholder="Enter a GitHub username" autocomplete="off" autocapitalize="none" spellcheck="false" required aria-describedby="search-hint error">
+          <button id="search-button" type="submit"><span id="search-label">Explore</span><span class="search-arrow" aria-hidden="true">→</span></button>
+        </div>
+        <p id="search-hint" class="hint">Search by username, not a profile URL. No sign-in needed.</p>
+      </form>
+    </section>
+
+    <div id="error" class="notice error" role="alert" hidden></div>
+    <div id="loading" class="loading" role="status" hidden><span class="spinner" aria-hidden="true"></span> Finding your developer…</div>
+    <section id="welcome" class="welcome" aria-labelledby="welcome-title">
+      <div class="empty-icon" aria-hidden="true">&lt;/&gt;</div>
+      <h2 id="welcome-title">A world of projects awaits</h2>
+      <p>Enter a username above to explore a public GitHub profile.</p>
+      <div class="feature-tags"><span>Public profiles</span><span>Repository insights</span><span>Open source discovery</span></div>
+    </section>
+
+    <div id="results" class="results" hidden>
+      <aside id="profile" class="profile-card" aria-label="Developer profile"></aside>
+      <section class="repositories" aria-labelledby="repos-title">
+        <div class="section-heading">
+          <div><p class="eyebrow">THE WORK</p><h2 id="repos-title">Public repositories</h2></div>
+          <div class="sort-control"><label for="sort">Sort loaded repos</label><select id="sort"><option value="updated">Recently updated</option><option value="stars">Most stars</option></select></div>
+        </div>
+        <p id="repo-summary" class="hint" aria-live="polite"></p>
+        <div id="repo-error" class="notice error" role="alert" hidden></div>
+        <div id="repo-list" class="repo-grid"></div>
+        <p id="repo-empty" class="empty-repos" hidden>This developer hasn’t published any public repositories yet.</p>
+        <div class="load-area"><button id="load-more" class="secondary" type="button" hidden>Load more repositories</button><p id="repo-status" class="hint" role="status"></p></div>
+      </section>
+    </div>
+  </main>
+  <footer class="container"><span>Explore the people behind the code.</span><span>Powered by the GitHub API · Not affiliated with GitHub</span></footer>
+</body>
+</html>
