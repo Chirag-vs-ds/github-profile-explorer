@@ -1,5 +1,46 @@
 # Test report — December 22, 2026
 
+## Complete project review — December 22, 2026
+
+### Results from this review
+
+| Check | Result and evidence |
+| --- | --- |
+| JavaScript syntax | **Pass:** `node --check script.js`. This does not inspect a browser console. |
+| Controlled regression suite | **Pass:** 31 tests passed, 3 optional live tests skipped in the normal run. Uses a minimal DOM harness and controlled responses, not a browser. |
+| Valid and invalid usernames | **Pass:** controlled input and HTTP error cases; live `octocat`, `torvalds`, `ghost`, and a nonexistent username succeeded before the rate limit was reached. |
+| Loading, errors, and rate limits | **Pass:** controlled network, 404, 403, 429, Retry-After, loading and retry cases. A real subsequent GitHub rate-limit response also displayed a reset message. |
+| Zero repositories and missing data | **Pass:** controlled empty/missing language cases and live `ghost`; real PDF samples covered missing bio, missing images, and absent repository descriptions. |
+| More than 100 repositories | **Pass:** live `sindresorhus` fetched two pages, verified unique IDs, analytics totals and three API requests. A separate PDF sample included 200 fetched repositories. |
+| Language percentages and repeated searches | **Pass in harness:** counts, unknown-language denominator, ties, chart replacement, and late-response protection. Chart.js drawing was not exercised in a browser. |
+| PDF generation, pagination and links | **Pass for generated files:** actual jsPDF 4.2.1 and AutoTable 5.0.9 generated reports for `octocat` (2 pages), `torvalds` (3), `ghost` (2), and `sindresorhus` (13). PyMuPDF inspected all pages, extracted content, verified page numbers and checked every fetched repository's link annotation. Values are point-in-time snapshots. |
+| Actual PDF download and canvas capture | **Not verified in a browser:** a harness verified the requested filename and save call; one PDF used an independently generated chart image from real fetched data to check placement. No browser download dialog or Chart.js canvas capture was tested. |
+| Mobile responsiveness and browser console | **Not verified:** browser and native-app automation hosts were unavailable. CSS was reviewed, but no mobile viewport or browser-console check was executed. |
+
+The normal suite passed with **31 passed, 0 failed, 3 skipped**. Earlier in this review, all three optional live cases passed in separate runs. A subsequent combined live run returned **31 passed, 3 failed** because GitHub reported the unauthenticated API rate limit had been reached; the app displayed the reset message. The initial sandboxed live attempts also failed because outbound network access was blocked. These outcomes are separate from the controlled regression results.
+
+### Fixes in this review
+
+- Clear a pending report's progress message if an invalid submission cancels that report.
+- Say the report download **started**, rather than asserting that the browser saved it.
+- Make the test harness honor HTML's initial `disabled` attribute and add checks for report cancellation, chart replacement after rapid searches, a live empty profile, and a live profile with more than 100 repositories.
+
+### Remaining limitations
+
+- Live GitHub requests may remain rate-limited until GitHub's reset time; the limit may be shared by users on the same public IP.
+- Mobile layout, browser console, actual browser downloads, the actual Chart.js canvas capture, and cross-browser behavior remain unverified in this review.
+- The PDF's built-in font does not support all Unicode scripts. Requests have no application-level timeout. Analytics and rankings cover only fetched repositories, and changes during GitHub pagination can cause omissions.
+
+No changes were pushed during this review.
+
+## Portfolio report checks
+
+- `node --check script.js` and the automated suite ran after the report changes: 29 tests passed; one opt-in live GitHub test was skipped in that run. Report tests cover the disabled HTML button, missing PDF libraries, saving the expected filename, language percentages, repository links, and no extra API requests in the test harness.
+- Generated PDFs using the actual pinned jsPDF 4.2.1 and AutoTable 5.0.9 libraries and live public GitHub data for `octocat` (8 fetched repositories, 2 pages), `torvalds` (13, 3 pages), and `ghost` (0, 2 pages). These counts are snapshots and may change.
+- Rendered and visually inspected every page using PyMuPDF. Checked page numbers, wrapped repository details, missing bio and image handling, an empty repository set, and table placement. Also extracted text and checked page bounds and repository link annotations.
+- The octocat sample included its fetched avatar and an illustrative chart image generated separately from that profile's real repository data to verify PDF image placement. The other samples exercised the chart-unavailable path. This did not test Chart.js canvas capture in a browser.
+- Browser clicking, the native download dialog, CDN script execution in a browser, and non-Latin font rendering have not been verified end to end. The report uses built-in Helvetica, which has limited Unicode coverage.
+
 ## Executed checks
 
 - `node --check script.js`: passed, no JavaScript syntax errors.

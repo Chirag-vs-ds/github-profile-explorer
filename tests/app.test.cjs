@@ -9,7 +9,7 @@ const source = fs.readFileSync(path.join(root, 'script.js'), 'utf8');
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 
 class Element {
-  constructor(tag = 'div') { this.tagName = tag; this.children = []; this.attributes = {}; this.listeners = {}; this.hidden = false; this.disabled = false; this.value = ''; this.text = ''; }
+  constructor(tag = 'div') { this.tagName = tag; this.children = []; this.attributes = {}; this.listeners = {}; this.style = {}; this.hidden = false; this.disabled = false; this.value = ''; this.text = ''; }
   set textContent(value) { this.text = String(value); this.children = []; }
   get textContent() { return this.text + this.children.map(child => child.textContent).join(''); }
   set innerHTML(_) { throw new Error('Unsafe HTML rendering'); }
@@ -25,10 +25,11 @@ function setup() {
   for (const match of html.matchAll(/<([\w-]+)\b[^>]*\bid="([^"]+)"[^>]*>/g)) {
     const node = nodes[match[2]] = new Element(match[1]);
     node.hidden = /\bhidden\b/.test(match[0]);
+    node.disabled = /\bdisabled\b/.test(match[0]);
   }
   nodes.sort.value = 'updated';
   const calls = [], queue = [];
-  const context = vm.createContext({ Intl, Date, Set, Object, Number, Error, AbortController, encodeURIComponent,
+  const context = vm.createContext({ Intl, Date, Set, Object, Number, Error, AbortController, encodeURIComponent, setTimeout,
     document: { getElementById: id => nodes[id] || null, createElement: tag => new Element(tag), createDocumentFragment: () => new Element('#fragment') },
     fetch: async (url, options) => {
       calls.push({ url, ...options });
@@ -40,7 +41,7 @@ function setup() {
   });
   vm.runInContext(source, context);
   const run = code => vm.runInContext(code, context);
-  return { nodes, calls, queue, run, search: value => { nodes.username.value = value; return nodes['search-form'].listeners.submit({ preventDefault() {} }); } };
+  return { nodes, calls, queue, run, context, search: value => { nodes.username.value = value; return nodes['search-form'].listeners.submit({ preventDefault() {} }); } };
 }
 function response(data, status = 200, headers = {}) {
   return { ok: status >= 200 && status < 300, status, headers: { get: key => headers[key.toLowerCase()] ?? null }, json: async () => data };
@@ -49,6 +50,161 @@ const user = (login = 'example', count = 3) => ({ id: 1, login, name: 'Example',
 const repo = (id, stars = id, updated = `2026-01-0${id}T00:00:00Z`) => ({ id, name: `repo${id}`, owner: { login: 'example' }, description: null, language: null, stargazers_count: stars, forks_count: 1, updated_at: updated });
 const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; };
 const tick = () => new Promise(resolve => setImmediate(resolve));
+
+test('report button enables after profile load and handles missing PDF libraries', async () => {
+  const app = setup(); assert.equal(app.nodes['download-report'].disabled, true);
+  assert.match(html, /id="download-report"[^>]*disabled/);
+  app.queue.push(response(user()), response([])); await app.search('example');
+  assert.equal(app.nodes['download-report'].disabled, false);
+  await app.nodes['download-report'].listeners.click();
+  assert.match(app.nodes['report-status'].textContent, /PDF libraries could not be loaded/);
+  assert.equal(app.nodes['download-report'].disabled, false);
+});
+test('report is created from a snapshot and saved with the username', async () => {
+  const app = setup(), tables = [];
+  let filename;
+  app.context.jspdf = { jsPDF: class {
+    constructor() { this.internal = { pageSize: { getWidth: () => 595, getHeight: () => 842 }, getNumberOfPages: () => 1 }; }
+    setFillColor() {} rect() {} setTextColor() {} setFont() {} setFontSize() {} text() {} setDrawColor() {} line() {} setPage() {} addPage() {} link() {}
+    autoTable(options) { tables.push(options); this.lastAutoTable = { finalY: 200 }; }
+    save(name) { filename = name; }
+  } };
+  app.queue.push(response(user('example', 2)), response([{ ...repo(1), language: 'Python' }, { ...repo(2), language: null }]));
+  await app.search('example'); await app.nodes['download-report'].listeners.click();
+  assert.equal(filename, 'example_Portfolio_Report.pdf');
+  assert.ok(tables.some(table => JSON.stringify(table.body).includes('50.0%')));
+  assert.ok(tables.some(table => JSON.stringify(table.body).includes('github.com/example/repo1')));
+  assert.equal(app.calls.length, 2);
+  assert.match(app.nodes['report-status'].textContent, /download started/);
+});
+test('invalid submission cancels a pending report and clears its progress message', async () => {
+  const app = setup(); let timer;
+  app.context.setTimeout = callback => { timer = callback; };
+  app.queue.push(response(user()), response([])); await app.search('example');
+  const pending = app.nodes['download-report'].listeners.click();
+  assert.match(app.nodes['report-status'].textContent, /Generating/);
+  await app.search('bad--name');
+  assert.equal(app.nodes['report-status'].textContent, '');
+  timer(); await pending;
+  assert.equal(app.nodes['report-status'].textContent, '');
+  assert.equal(app.nodes['download-report'].disabled, false);
+});
+
+test('analytics count languages, unknowns and tied leaders with loaded total as denominator', async () => {
+  const app = setup();
+  app.queue.push(response(user()), response([
+    { ...repo(1), language: 'JavaScript' }, { ...repo(2), language: 'Python' },
+    { ...repo(3), language: null }, { ...repo(4), language: ' ' }
+  ]));
+  await app.search('example');
+  assert.match(app.nodes['analytics-top'].textContent, /languages: JavaScript, Python/);
+  assert.match(app.nodes['language-list'].textContent, /JavaScript1 · 25.0%/);
+  assert.match(app.nodes['language-list'].textContent, /Unknown \(no language detected\)2 · 50.0%/);
+  assert.match(app.nodes['analytics-status'].textContent, /Chart unavailable/);
+  assert.equal(app.calls.length, 2);
+});
+test('analytics chart is recreated after pagination and destroyed for a new search', async () => {
+  const app = setup(), charts = [];
+  app.context.Chart = class {
+    constructor(canvas, config) { this.config = config; this.destroyed = false; charts.push(this); }
+    destroy() { this.destroyed = true; }
+  };
+  app.queue.push(response(user('first', 2)), response([{ ...repo(1), language: 'JavaScript' }], 200, { link: '<next>; rel="next"' }));
+  await app.search('first');
+  assert.equal(charts.length, 1);
+  assert.equal(charts[0].config.type, 'doughnut');
+  assert.match(app.nodes['analytics-status'].textContent, /Load more/);
+  app.queue.push(response([{ ...repo(2), language: 'Python' }]));
+  await app.nodes['load-more'].listeners.click();
+  assert.equal(charts[0].destroyed, true);
+  assert.equal(charts.length, 2);
+  assert.equal(charts[1].config.data.datasets[0].data.length, 2);
+  assert.match(app.nodes['analytics-status'].textContent, /All available pages loaded/);
+  app.queue.push(response(user('second', 0)), response([])); await app.search('second');
+  assert.equal(charts[1].destroyed, true);
+  assert.equal(app.nodes['analytics-chart-container'].hidden, true);
+  assert.equal(app.nodes['language-list'].children.length, 0);
+  assert.match(app.nodes['analytics-status'].textContent, /No fetched repositories/);
+});
+test('repeated searches replace chart data and ignore late repository responses', async () => {
+  const app = setup(), charts = [], late = deferred();
+  app.context.Chart = class {
+    constructor(canvas, config) { this.config = config; this.destroyed = false; charts.push(this); }
+    destroy() { this.destroyed = true; }
+  };
+  app.queue.push(response(user('first')), response([{ ...repo(1), language: 'Python' }]));
+  await app.search('first');
+  app.queue.push(response(user('slow')), () => late.promise);
+  const oldSearch = app.search('slow'); await tick();
+  assert.equal(charts[0].destroyed, true);
+  app.queue.push(response(user('latest')), response([{ ...repo(2), language: 'JavaScript' }]));
+  await app.search('latest');
+  late.resolve(response([{ ...repo(3), language: 'Rust' }])); await oldSearch;
+  assert.equal(charts.length, 2);
+  assert.equal(charts[1].config.data.labels[0], 'JavaScript');
+  assert.match(app.nodes['language-list'].textContent, /JavaScript1 · 100.0%/);
+  assert.doesNotMatch(app.nodes['language-list'].textContent, /Python|Rust/);
+});
+test('unknown-only languages and failed initial repository loading are clear', async () => {
+  const app = setup(); app.queue.push(response(user()), response([{ ...repo(1), language: null }]));
+  await app.search('example');
+  assert.match(app.nodes['analytics-top'].textContent, /No primary languages detected/);
+  assert.match(app.nodes['language-list'].textContent, /100.0%/);
+  app.queue.push(response(user('other')), response(null, 503)); await app.search('other');
+  assert.match(app.nodes['analytics-status'].textContent, /could not be loaded/);
+  assert.equal(app.nodes['language-list'].children.length, 0);
+});
+test('analytics renders language names as text even if they resemble markup', async () => {
+  const app = setup(); app.queue.push(response(user()), response([{ ...repo(1), language: '<script>alert(1)</script>' }]));
+  await app.search('example');
+  assert.match(app.nodes['language-list'].textContent, /<script>alert\(1\)<\/script>/);
+});
+
+test('live GitHub profiles feed analytics without extra requests', { skip: process.env.LIVE_GITHUB_TESTS !== '1' }, async () => {
+  for (const username of ['octocat', 'torvalds']) {
+    const app = setup(); let requests = 0;
+    app.context.fetch = async (url, options) => { requests++; return fetch(url, options); };
+    await app.search(username);
+    assert.equal(app.nodes.error.hidden, true, `${username}: ${app.nodes.error.textContent}`);
+    assert.equal(app.nodes['repo-error'].hidden, true, `${username}: ${app.nodes['repo-error'].textContent}`);
+    assert.equal(requests, 2);
+    const total = app.run('state.repos.length');
+    assert.ok(total > 0, `${username} has loaded repositories`);
+    assert.match(app.nodes['analytics-status'].textContent, new RegExp(`Based on ${total} fetched`));
+    const counts = app.run('calculateLanguageDistribution(state.repos).reduce((sum, entry) => sum + entry.count, 0)');
+    assert.equal(counts, total);
+    assert.ok(app.nodes['language-list'].children.length > 0);
+  }
+});
+test('live profile with more than 100 repositories updates analytics after next page', { skip: process.env.LIVE_GITHUB_TESTS !== '1' }, async () => {
+  const app = setup(); let requests = 0;
+  app.context.fetch = async (url, options) => { requests++; return fetch(url, options); };
+  await app.search('sindresorhus');
+  assert.equal(app.nodes.error.hidden, true, app.nodes.error.textContent);
+  assert.equal(app.nodes['repo-error'].hidden, true, app.nodes['repo-error'].textContent);
+  assert.equal(app.run('state.repos.length'), 100);
+  assert.equal(app.nodes['load-more'].hidden, false);
+  await app.nodes['load-more'].listeners.click();
+  assert.equal(app.nodes['repo-error'].hidden, true, app.nodes['repo-error'].textContent);
+  const count = app.run('state.repos.length');
+  assert.ok(count > 100);
+  assert.equal(app.run('new Set(state.repos.map(repo => repo.id)).size'), count);
+  assert.equal(app.run('calculateLanguageDistribution(state.repos).reduce((sum, entry) => sum + entry.count, 0)'), count);
+  assert.match(app.nodes['analytics-status'].textContent, new RegExp(`Based on ${count} fetched`));
+  assert.equal(requests, 3);
+});
+test('live zero-repository profile and nonexistent username show correct states', { skip: process.env.LIVE_GITHUB_TESTS !== '1' }, async () => {
+  const app = setup();
+  app.context.fetch = (url, options) => fetch(url, options);
+  await app.search('ghost');
+  assert.equal(app.nodes.error.hidden, true, app.nodes.error.textContent);
+  assert.equal(app.run('state.repos.length'), 0);
+  assert.equal(app.nodes['repo-empty'].hidden, false);
+  assert.match(app.nodes['analytics-status'].textContent, /No fetched repositories/);
+  await app.search('profile-explorer-test-404-938472019');
+  assert.match(app.nodes.error.textContent, /couldn’t be found/);
+  assert.equal(app.nodes.loading.hidden, true);
+});
 
 test('HTML IDs are unique and all JavaScript UI references exist', () => {
   const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map(m => m[1]);
