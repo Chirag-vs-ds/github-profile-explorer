@@ -4,6 +4,10 @@ GitHub Profile Explorer is a frontend-only web application for exploring public 
 
 The application calls the GitHub REST API directly from the browser and loads Chart.js, jsPDF, and jsPDF-AutoTable from a CDN. It does not require an account, API key, backend, database, package installation, or build step.
 
+
+## Live Demo Link
+https://chirag-vs-ds.github.io/github-profile-explorer/
+
 ## Screenshots
 
 **Profile search and dashboard**
